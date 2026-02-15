@@ -180,8 +180,7 @@ function oidc_get_provider(): ?GenericProvider {
                 'redirectUri' => oidc_get_config('REDIRECT_URL'),
                 'urlAuthorize' => oidc_get_config('AUTHORIZATION_URL'),
                 'urlAccessToken' => oidc_get_config('TOKEN_URL'),
-                'urlResourceOwnerDetails' => oidc_get_config('RESOURCE_OWNER_URL'),
-                'scopes' => oidc_get_config('SCOPES', 'openid profile email')
+                'urlResourceOwnerDetails' => oidc_get_config('RESOURCE_OWNER_URL')
             ]);
         } catch (Exception $e) {
             error_log('OIDC provider initialization error: ' . $e->getMessage());
