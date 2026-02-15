@@ -1,15 +1,16 @@
 
-# OIDC Keycloak Plugin for YOURLS
+# OIDC OAuth2 Plugin for YOURLS
 
-This plugin provides OpenID Connect (OIDC) authentication integration with Keycloak for YOURLS,
-allowing users to authenticate using their Keycloak credentials instead of traditional YOURLS authentication.
+This plugin provides OpenID Connect (OIDC) and OAuth2 authentication integration for YOURLS,
+allowing users to authenticate using any OAuth2/OIDC provider instead of traditional YOURLS authentication.
 
 ## Features
 
-- **OpenID Connect Authentication**: Seamless integration with Keycloak OIDC
+- **Generic OAuth2/OIDC Authentication**: Compatible with any OAuth2/OIDC provider (Keycloak, Auth0, Okta, Azure AD, Google, etc.)
+- **Flexible Configuration**: Easily configurable for different OAuth2 providers
 - **Rate Limiting**: Built-in protection against brute force attacks
 - **Token Management**: Automatic token refresh and session handling
-- **Security**: Bypass YOURLS native authentication when enabled
+- **Security**: PKCE support, secure session management
 - **Database Integration**: Stores rate limiting data in YOURLS database
 
 ## Installation
@@ -23,15 +24,19 @@ allowing users to authenticate using their Keycloak credentials instead of tradi
 The plugin supports configuration through environment variables (recommended) or direct configuration constants.
 All settings can be defined in a `.env` file or YOURLS configuration.
 
-### OIDC Provider Settings
+### OAuth2 Provider Settings
 
 | Setting | Environment Variable | Required | Description |
 |---------|---------------------|----------|-------------|
-| Base URL | `OIDC_BASE_URL` | Yes | The base URL of your Keycloak server (e.g., `https://auth.example.com`) |
-| Realm | `OIDC_REALM` | Yes | The Keycloak realm name |
-| Client Name | `OIDC_CLIENT_NAME` | Yes | The client ID configured in Keycloak |
-| Client Secret | `OIDC_CLIENT_SECRET` | Yes | The client secret from Keycloak |
+| Authorization URL | `OIDC_AUTHORIZATION_URL` | Yes | The OAuth2 authorization endpoint URL |
+| Token URL | `OIDC_TOKEN_URL` | Yes | The OAuth2 token endpoint URL |
+| Resource Owner URL | `OIDC_RESOURCE_OWNER_URL` | Yes | The endpoint to get user information |
+| Client ID | `OIDC_CLIENT_ID` | Yes | The OAuth2 client ID |
+| Client Secret | `OIDC_CLIENT_SECRET` | Yes | The OAuth2 client secret |
 | Redirect URL | `OIDC_REDIRECT_URL` | Yes | The callback URL (typically `https://yourdomain.com/admin/`) |
+| Logout URL | `OIDC_LOGOUT_URL` | No | The OAuth2 logout endpoint URL (optional) |
+| Scopes | `OIDC_SCOPES` | No | OAuth2 scopes (default: `openid profile email`) |
+| Username Claim | `OIDC_USERNAME_CLAIM` | No | The claim field to use for username (default: `preferred_username`, fallback: `username`, `email`) |
 
 ### Rate Limiting Settings
 
@@ -47,17 +52,21 @@ All settings can be defined in a `.env` file or YOURLS configuration.
 |---------|---------------------|---------|-------------|
 | Bypass YOURLS Auth | `OIDC_BYPASS_YOURLS_AUTH` | true | Whether to bypass native YOURLS authentication |
 
-## Environment Configuration Example
+## Environment Configuration Examples
 
-Create or update your `.env` file with the following settings:
+### Keycloak
 
 ```dotenv
-# OIDC Configuration
-OIDC_BASE_URL=https://auth.example.com
-OIDC_REALM=YourRealm
-OIDC_CLIENT_NAME=yourls
+# OIDC Configuration for Keycloak
+OIDC_AUTHORIZATION_URL=https://auth.example.com/realms/YourRealm/protocol/openid-connect/auth
+OIDC_TOKEN_URL=https://auth.example.com/realms/YourRealm/protocol/openid-connect/token
+OIDC_RESOURCE_OWNER_URL=https://auth.example.com/realms/YourRealm/protocol/openid-connect/userinfo
+OIDC_LOGOUT_URL=https://auth.example.com/realms/YourRealm/protocol/openid-connect/logout
+OIDC_CLIENT_ID=yourls
 OIDC_CLIENT_SECRET=your-client-secret-here
 OIDC_REDIRECT_URL=https://yourdomain.com/admin/
+OIDC_SCOPES=openid profile email
+OIDC_USERNAME_CLAIM=preferred_username
 
 # Rate Limiting Configuration
 OIDC_MAX_AUTH_ATTEMPTS=5
@@ -68,25 +77,70 @@ OIDC_TOKEN_REFRESH_THRESHOLD=300
 OIDC_BYPASS_YOURLS_AUTH=true
 ```
 
+### Auth0
 
-## Keycloak Configuration
+```dotenv
+# OIDC Configuration for Auth0
+OIDC_AUTHORIZATION_URL=https://yourdomain.auth0.com/authorize
+OIDC_TOKEN_URL=https://yourdomain.auth0.com/oauth/token
+OIDC_RESOURCE_OWNER_URL=https://yourdomain.auth0.com/userinfo
+OIDC_LOGOUT_URL=https://yourdomain.auth0.com/v2/logout
+OIDC_CLIENT_ID=your-client-id
+OIDC_CLIENT_SECRET=your-client-secret
+OIDC_REDIRECT_URL=https://yourdomain.com/admin/
+OIDC_SCOPES=openid profile email
+OIDC_USERNAME_CLAIM=email
+```
 
-### Client Setup
+### Okta
 
-1. **Create a new client** in your Keycloak realm
-2. **Set Client ID** to match `OIDC_CLIENT_NAME`
+```dotenv
+# OIDC Configuration for Okta
+OIDC_AUTHORIZATION_URL=https://yourdomain.okta.com/oauth2/default/v1/authorize
+OIDC_TOKEN_URL=https://yourdomain.okta.com/oauth2/default/v1/token
+OIDC_RESOURCE_OWNER_URL=https://yourdomain.okta.com/oauth2/default/v1/userinfo
+OIDC_LOGOUT_URL=https://yourdomain.okta.com/oauth2/default/v1/logout
+OIDC_CLIENT_ID=your-client-id
+OIDC_CLIENT_SECRET=your-client-secret
+OIDC_REDIRECT_URL=https://yourdomain.com/admin/
+OIDC_SCOPES=openid profile email
+```
+
+### Azure AD
+
+```dotenv
+# OIDC Configuration for Azure AD
+OIDC_AUTHORIZATION_URL=https://login.microsoftonline.com/your-tenant-id/oauth2/v2.0/authorize
+OIDC_TOKEN_URL=https://login.microsoftonline.com/your-tenant-id/oauth2/v2.0/token
+OIDC_RESOURCE_OWNER_URL=https://graph.microsoft.com/oidc/userinfo
+OIDC_LOGOUT_URL=https://login.microsoftonline.com/your-tenant-id/oauth2/v2.0/logout
+OIDC_CLIENT_ID=your-client-id
+OIDC_CLIENT_SECRET=your-client-secret
+OIDC_REDIRECT_URL=https://yourdomain.com/admin/
+OIDC_SCOPES=openid profile email
+OIDC_USERNAME_CLAIM=email
+```
+
+
+## OAuth2 Provider Configuration
+
+The configuration varies by provider. Here are general guidelines:
+
+1. **Create a new OAuth2/OIDC client** in your provider
+2. **Set Client ID** to match `OIDC_CLIENT_ID`
 3. **Enable Client Authentication** (for confidential clients)
 4. **Set Valid Redirect URIs** to your `OIDC_REDIRECT_URL`
 5. **Copy the Client Secret** to use as `OIDC_CLIENT_SECRET`
-6. **Proof Key for Code Exchange Code Challenge Method** set to `S256`
+6. **Configure PKCE** (Proof Key for Code Exchange) if supported - use S256 method
+7. **Note the provider's endpoint URLs** for authorization, token, userinfo, and logout
 
-### Required Client Settings
+### Required Client Settings (varies by provider)
 
-- **Access Type**: Confidential
-- **Standard Flow Enabled**: ON
-- **Direct Access Grants Enabled**: ON (optional)
+- **Client Type**: Confidential/Web Application
+- **Grant Types**: Authorization Code
+- **PKCE**: Enabled (S256 method recommended)
 - **Valid Redirect URIs**: Your YOURLS admin URL
-- **Web Origins**: Your YOURLS domain
+- **Allowed Origins**: Your YOURLS domain
 
 ## Security Considerations
 
@@ -104,6 +158,7 @@ The plugin automatically creates a database table for tracking failed authentica
 - Tokens are handled securely and refreshed automatically
 - Session management integrates with YOURLS native sessions
 - Configurable refresh threshold which prevents token expiration during active use
+- PKCE (Proof Key for Code Exchange) for additional security
 
 ## Database Tables
 
@@ -124,29 +179,34 @@ CREATE TABLE `yourls_oidc_rate_limit` (
 
 ### Common Issues
 1. **"Client not found" error**
-    - Verify matches the client ID in Keycloak `OIDC_CLIENT_NAME`
-    - Ensure the client is enabled in Keycloak
+    - Verify `OIDC_CLIENT_ID` matches the client ID in your OAuth2 provider
+    - Ensure the client is enabled in your provider
 
 2. **"Invalid redirect URI" error**
-    - Check that matches exactly with Keycloak client settings `OIDC_REDIRECT_URL`
+    - Check that `OIDC_REDIRECT_URL` matches exactly with the provider's client settings
     - Ensure the URL includes the protocol (https://)
 
-3. **Rate limiting not working**
+3. **"Unable to retrieve username" error**
+    - Check that `OIDC_USERNAME_CLAIM` matches a claim in your provider's userinfo response
+    - Try using `email` or `username` as fallback values
+
+4. **Rate limiting not working**
     - Verify database permissions allow table creation
     - Check that the rate limit constants are properly defined
 
-4. **Authentication loop**
-    - Confirm is set to `true` `OIDC_BYPASS_YOURLS_AUTH`
+5. **Authentication loop**
+    - Confirm `OIDC_BYPASS_YOURLS_AUTH` is set to `true`
     - Verify session handling is working correctly
+    - Check that all required OAuth2 endpoint URLs are correct
 
 ### Debugging
-Enable debugging by checking YOURLS error logs and Keycloak server logs. The plugin respects YOURLS debugging settings.
+Enable debugging by checking YOURLS error logs and your OAuth2 provider's logs. The plugin respects YOURLS debugging settings.
+
 ## Dependencies
 - **PHP**: >= 7.4
 - **YOURLS**: >= 1.8
 - **Composer packages**:
     - `league/oauth2-client`
-    - `stevenmaguire/oauth2-keycloak`
 
 ## License
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for full license text.

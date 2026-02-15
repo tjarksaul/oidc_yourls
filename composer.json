@@ -1,10 +1,10 @@
 {
     "name": "julabo/keycloak_yourls",
-    "description": "Provides Keycloak user authentication with enhanced security",
+    "description": "Provides OAuth2 user authentication with enhanced security",
     "type": "yourls-plugin",
     "license":"MIT",
     "require": {
       "php": ">=7.4",
-      "stevenmaguire/oauth2-keycloak": "^5.0"
+      "league/oauth2-client": "^2.0"
     }
 }
