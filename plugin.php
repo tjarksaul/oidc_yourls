@@ -450,10 +450,21 @@ function oidc_handle_callback(): void {
         // Get user information from token
         $resource_owner = $oidc->getResourceOwner($token);
         $user_data = $resource_owner->toArray();
-        
+
         // Get username from configured claim field
         $username_claim = oidc_get_config('USERNAME_CLAIM', 'preferred_username');
-        $username = $user_data[$username_claim] ?? $user_data['username'] ?? $user_data['email'] ?? null;
+        $username = $user_data[$username_claim] ?? null;
+        
+        // Fall back to common username fields if configured claim not found
+        if (!$username) {
+            if (isset($user_data['username'])) {
+                $username = $user_data['username'];
+                error_log("OIDC: Configured claim '{$username_claim}' not found, using 'username' instead");
+            } elseif (isset($user_data['email'])) {
+                $username = $user_data['email'];
+                error_log("OIDC: Configured claim '{$username_claim}' not found, using 'email' instead");
+            }
+        }
 
         if (!$username) {
             OIDCRateLimiter::recordAttempt($client_ip, false);
@@ -548,7 +559,7 @@ function oidc_logout(): void {
 
     // Check if logout URL is configured
     $logout_url = oidc_get_config('LOGOUT_URL');
-    
+
     if ($logout_url) {
         // Build logout URL with parameters
         $logout_params = [
