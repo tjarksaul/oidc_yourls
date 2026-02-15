@@ -1,11 +1,11 @@
 <?php
 /*
-Plugin Name: Keycloak
+Plugin Name: OIDC OAuth2 Authentication
 Plugin URI: https://github.com/julabo/keycloak_yourls
-Description: Provides Keycloak user authentication with rate limiting and secure session management
+Description: Provides OAuth2/OIDC user authentication with rate limiting and secure session management
 Author: Jan Leehr
 Author URI: https://julabo.com
-Version: 1.1.0
+Version: 2.0.0
 */
 
 // Prevent direct access
@@ -15,7 +15,7 @@ if (!defined('YOURLS_ABSPATH')) {
 
 // Import required classes
 use League\OAuth2\Client\Token\AccessToken;
-use Stevenmaguire\OAuth2\Client\Provider\Keycloak;
+use League\OAuth2\Client\Provider\GenericProvider;
 
 /**
  * Plugin activation handler
@@ -26,9 +26,9 @@ function oidc_activate(): void {
     require_once __DIR__ . '/OIDCRateLimiter.php';
 
     if (OIDCRateLimiter::init()) {
-        yourls_add_notice('Keycloak plugin activated successfully. Rate limiting table created.');
+        yourls_add_notice('OIDC OAuth2 plugin activated successfully. Rate limiting table created.');
     } else {
-        yourls_add_notice('Keycloak plugin activated with warnings. Check error logs.', 'error');
+        yourls_add_notice('OIDC OAuth2 plugin activated with warnings. Check error logs.', 'error');
     }
 }
 
@@ -68,11 +68,11 @@ function oidc_deactivate(): void {
         // Clear OIDC authentication cookie
         oidc_clear_cookie();
 
-        yourls_add_notice('Keycloak plugin deactivated successfully. Database table and sessions cleared.');
+        yourls_add_notice('OIDC OAuth2 plugin deactivated successfully. Database table and sessions cleared.');
 
     } catch (Exception $e) {
-        error_log('Keycloak deactivation error: ' . $e->getMessage());
-        yourls_add_notice('Keycloak plugin deactivated with warnings. Check logs.', 'error');
+        error_log('OIDC OAuth2 deactivation error: ' . $e->getMessage());
+        yourls_add_notice('OIDC OAuth2 plugin deactivated with warnings. Check logs.', 'error');
     }
 }
 
@@ -115,7 +115,7 @@ function oidc_get_config(string $key, mixed $default = null): mixed {
 }
 
 // Validate required configuration before initialization
-$required_configs = ['BASE_URL', 'REALM', 'CLIENT_NAME', 'CLIENT_SECRET', 'REDIRECT_URL'];
+$required_configs = ['AUTHORIZATION_URL', 'TOKEN_URL', 'RESOURCE_OWNER_URL', 'CLIENT_ID', 'CLIENT_SECRET', 'REDIRECT_URL'];
 foreach ($required_configs as $config) {
     if (!oidc_get_config($config)) {
         if (function_exists('yourls_add_notice')) {
@@ -126,12 +126,14 @@ foreach ($required_configs as $config) {
 }
 
 // Validate URL configuration
-if (!filter_var(oidc_get_config('BASE_URL'), FILTER_VALIDATE_URL) ||
-    !filter_var(oidc_get_config('REDIRECT_URL'), FILTER_VALIDATE_URL)) {
-    if (function_exists('yourls_add_notice')) {
-        yourls_add_notice('OIDC plugin: Invalid URL configuration. Plugin disabled.', 'error');
+$urls_to_validate = ['AUTHORIZATION_URL', 'TOKEN_URL', 'RESOURCE_OWNER_URL', 'REDIRECT_URL'];
+foreach ($urls_to_validate as $url_config) {
+    if (!filter_var(oidc_get_config($url_config), FILTER_VALIDATE_URL)) {
+        if (function_exists('yourls_add_notice')) {
+            yourls_add_notice('OIDC plugin: Invalid URL configuration for ' . $url_config . '. Plugin disabled.', 'error');
+        }
+        return;
     }
-    return;
 }
 
 // Initialize secure session
@@ -165,19 +167,21 @@ if (!yourls_is_installing() && !defined('YOURLS_INSTALLING')) {
  * Initialize and return OIDC provider instance
  * Uses singleton pattern for efficiency
  *
- * @return Keycloak|null OIDC provider instance or null on error
+ * @return GenericProvider|null OIDC provider instance or null on error
  */
-function oidc_get_provider(): ?Keycloak {
+function oidc_get_provider(): ?GenericProvider {
     static $oidc = null;
 
     if ($oidc === null) {
         try {
-            $oidc = new Keycloak([
-                'authServerUrl' => rtrim(oidc_get_config('BASE_URL'), '/'),
-                'realm' => oidc_get_config('REALM'),
-                'clientId' => oidc_get_config('CLIENT_NAME'),
+            $oidc = new GenericProvider([
+                'clientId' => oidc_get_config('CLIENT_ID'),
                 'clientSecret' => oidc_get_config('CLIENT_SECRET'),
                 'redirectUri' => oidc_get_config('REDIRECT_URL'),
+                'urlAuthorize' => oidc_get_config('AUTHORIZATION_URL'),
+                'urlAccessToken' => oidc_get_config('TOKEN_URL'),
+                'urlResourceOwnerDetails' => oidc_get_config('RESOURCE_OWNER_URL'),
+                'scopes' => oidc_get_config('SCOPES', 'openid profile email')
             ]);
         } catch (Exception $e) {
             error_log('OIDC provider initialization error: ' . $e->getMessage());
@@ -447,7 +451,10 @@ function oidc_handle_callback(): void {
         // Get user information from token
         $resource_owner = $oidc->getResourceOwner($token);
         $user_data = $resource_owner->toArray();
-        $username = $user_data['preferred_username'] ?? null;
+        
+        // Get username from configured claim field
+        $username_claim = oidc_get_config('USERNAME_CLAIM', 'preferred_username');
+        $username = $user_data[$username_claim] ?? $user_data['username'] ?? $user_data['email'] ?? null;
 
         if (!$username) {
             OIDCRateLimiter::recordAttempt($client_ip, false);
@@ -506,7 +513,7 @@ function oidc_redirect_to_provider(): void {
         // Build authorization URL
         $authUrl = $oidc->getAuthorizationUrl([
             'state' => $state,
-            'scope' => 'openid profile email offline_access',
+            'scope' => oidc_get_config('SCOPES', 'openid profile email'),
             'code_challenge' => $codeChallenge,
             'code_challenge_method' => 'S256'
         ]);
@@ -522,7 +529,7 @@ function oidc_redirect_to_provider(): void {
 
 /**
  * Handle user logout
- * Clears cookies, sessions, and redirects to Keycloak logout
+ * Clears cookies, sessions, and optionally redirects to OAuth2 provider logout
  */
 yourls_add_action('logout', 'oidc_logout');
 function oidc_logout(): void {
@@ -540,22 +547,26 @@ function oidc_logout(): void {
         session_destroy();
     }
 
-    // Build Keycloak logout URL
-    $logout_url = rtrim(oidc_get_config('BASE_URL'), '/') .
-        '/realms/' . urlencode(oidc_get_config('REALM')) .
-        '/protocol/openid-connect/logout';
+    // Check if logout URL is configured
+    $logout_url = oidc_get_config('LOGOUT_URL');
+    
+    if ($logout_url) {
+        // Build logout URL with parameters
+        $logout_params = [
+            'client_id' => oidc_get_config('CLIENT_ID'),
+            'post_logout_redirect_uri' => YOURLS_SITE
+        ];
 
-    $logout_params = [
-        'client_id' => oidc_get_config('CLIENT_NAME'),
-        'post_logout_redirect_uri' => YOURLS_SITE
-    ];
+        if ($id_token) {
+            $logout_params['id_token_hint'] = $id_token;
+        }
 
-    if ($id_token) {
-        $logout_params['id_token_hint'] = $id_token;
+        $full_logout_url = $logout_url . '?' . http_build_query($logout_params);
+        header('Location: ' . $full_logout_url);
+    } else {
+        // If no logout URL configured, just redirect to main site
+        header('Location: ' . YOURLS_SITE);
     }
-
-    $full_logout_url = $logout_url . '?' . http_build_query($logout_params);
-    header('Location: ' . $full_logout_url);
     exit;
 }
 
